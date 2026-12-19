@@ -25,7 +25,11 @@ def get_redis_connection(
 
 
 def check_redis_connectivity() -> tuple[bool, float, str]:
-    """Execute a lightweight Redis PING probe."""
+    """Execute a lightweight Redis PING probe (or report local queue mode when Redis is unused)."""
+    settings = get_settings()
+    if settings.task_queue_mode == "local":
+        return True, 0.0, "Not required (TASK_QUEUE_MODE=local in-process worker)"
+
     started = time.perf_counter()
     conn = get_redis_connection(socket_connect_timeout=3.0, socket_timeout=3.0)
     try:

@@ -1,0 +1,15 @@
+# Native (non-Docker) Nixpacks build configuration for hosting the FastAPI backend
+# on platforms such as Railway or Coolify with FFmpeg, LibreOffice, and libmagic.
+
+[phases.setup]
+nixPkgs = ["python312", "python312Packages.pip", "ffmpeg", "libreoffice", "file"]
+
+[phases.install]
+cmds = [
+  "python3 -m venv /opt/venv",
+  "/opt/venv/bin/pip install --no-cache-dir --upgrade pip",
+  "/opt/venv/bin/pip install --no-cache-dir -r backend/requirements.txt"
+]
+
+[start]
+cmd = "cd backend && /opt/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"

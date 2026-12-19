@@ -9,6 +9,7 @@ import zipfile
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pypdf import PdfReader
 
+from app.core.binaries import resolve_ffprobe_binary
 from app.models.submission import DetectionStatus
 from app.processing.ingestion.archive_extractor import is_os_metadata_path
 from app.processing.inspection.format_signatures import (
@@ -102,8 +103,11 @@ def _validate_media_ffprobe(
     file_path: Path, timeout_seconds: int = 20
 ) -> tuple[bool, dict[str, Any], str | None]:
     """Validate video/audio container and streams via ffprobe."""
+    ffprobe_bin = resolve_ffprobe_binary()
+    if not ffprobe_bin:
+        return True, {"ffprobe_available": False}, None
     cmd = [
-        "ffprobe",
+        ffprobe_bin,
         "-v",
         "error",
         "-show_format",

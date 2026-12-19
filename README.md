@@ -2,312 +2,230 @@
 
 Internal submission auditing platform built for the **Technology Students' Gymkhana (TSG), IIT Kharagpur** to automate verification for the **Inter IIT Cultural Meet 9.0 Digital Arts Cup**.
 
-> **Current Status (Itch 4 — Stage 2 Naming Convention & Image Source Discovery):**  
-> Core Docker infrastructure (Itch 1), centralized YAML competition rules engine (Itch 2), Stage 1 submission ingestion/format validation/conversion (Itch 3), and Stage 2 naming convention validation, idempotent renaming, embedded image extraction, deduplication, and reverse-image source discovery (Itch 4) are operational. Stage 3 (AI Detection) is forthcoming.
+This repository runs and deploys **completely without Docker**:
+
+- **Frontend (`frontend/`)**: Static React 18 + Vite + TypeScript SPA, ready to deploy directly to **Vercel** (`vercel.json`) or **Netlify** (`netlify.toml`).
+- **Backend (`backend/`)**: Native Python 3.12 + FastAPI API and multi-stage processing pipeline with built-in asynchronous background workers (`TASK_QUEUE_MODE=local`), portable SQLite (local dev) or PostgreSQL (production) database support, and optional Redis/RQ scaling (`TASK_QUEUE_MODE=redis`). Ready for native non-Docker backend hosting via **Nixpacks** (`nixpacks.toml` on Railway/Coolify) or any Python-capable Linux host/VPS.
 
 ---
 
-## 1. Project Overview
+## 1. Architecture & Pipeline Overview
 
-The platform is architected to process submissions across five Digital Arts Cup competitions:
+The validator audits submissions across five Digital Arts Cup competitions:
 
-- **Photoshop Battle** (`photoshop_battle` → `PSB`)
-- **Design Marathon** (`design_marathon` → `DM`)
-- **Online 3D Animation** (`3d_animation_competition` → `O3DA`)
-- **3D Sculpting** (`3d_sculpting_battle` → `3DS`)
-- **Online Graphic Design** (`graphic_design_competition` → `OGD`)
+- **Photoshop Battle** (`photoshop_battle` -> `PSB`)
+- **Design Marathon** (`design_marathon` -> `DM`)
+- **Online 3D Animation** (`3d_animation_competition` -> `O3DA`)
+- **3D Sculpting** (`3d_sculpting_battle` -> `3DS`)
+- **Online Graphic Design** (`graphic_design_competition` -> `OGD`)
 
-Future processing will execute across three independently testable stages:
+Each submission flows automatically through four chained asynchronous stages:
 
-1. **Stage 1 — Format Validation:** File format inspection and automatic conversion (preserving original uploads untouched).
-2. **Stage 2 — Naming & Image References:** Filename validation, traceable automatic renaming, and reverse-image reference identification.
-3. **Stage 3 — AI Detection:** File-specific AI-generation likelihood assessment.
+1. **Stage 1 — Ingestion, Format Inspection & Conversion**: Safe ZIP/multi-file/folder ingestion (preserving immutable originals), magic-byte signature verification (`libmagic`), Pillow image conversion, FFmpeg video/audio conversion, and headless LibreOffice document-to-PDF conversion.
+2. **Stage 2 — Naming Convention & Image Source Discovery**: Official `<IIT_CODE>_<EVENT_CODE>_<ORIGINAL_FILENAME>` validation/renaming, embedded image extraction (PDF, DOCX, PPTX, ODT, PSD, `.blend`, `.kra`, `.ai`), perceptual hash deduplication, and reverse-image source discovery via the **Copyseeker API** (with optional Google Vision / TinEye adapters).
+3. **Stage 5 — Multimodal AI-Generation Assessment**: File-specific local forensic analysis across images, video frames (FFmpeg/FFprobe), 3D `.blend` files, PSD layers, documents, and code, plus opt-in external/local ML detectors.
+4. **Itch 6 & Itch 7 — Rule-Based Compliance Evaluation & Organizer Evidence**: Centralized YAML rulebook evaluation across 86 rules, organizer evidence & timestamp reconciliation, human review audit logs, and downloadable JSON + ReportLab PDF compliance reports.
 
-A consolidated audit report will be generated after all stages complete.
+### Why Frontend and Backend Deploy Separately
 
----
-
-## 2. Technology Stack
-
-| Layer | Technology |
-| --- | --- |
-| **Frontend** | React 18, Vite 5, TypeScript 5.6, Tailwind CSS 3.4, Lucide React |
-| **Backend API** | Python 3.12, FastAPI 0.115, Uvicorn 0.32, Pydantic v2, SQLAlchemy 2.0 |
-| **Database** | PostgreSQL 16 (`postgres:16.6-alpine`) |
-| **Background Queue** | Redis 7.4 (`redis:7.4-alpine`) + RQ 2.0 |
-| **Containerization** | Docker & Docker Compose |
-
----
-
-## 3. Project Directory Structure
-
-```text
-.
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── components/       # UI building blocks (pipeline, stats, health, submission card)
-│   │   ├── hooks/            # Custom hooks (live backend health polling)
-│   │   ├── layouts/          # Application shell with sidebar & responsive header
-│   │   ├── pages/            # Dashboard and navigation views
-│   │   ├── services/         # Typed API clients
-│   │   ├── types/            # Shared TypeScript interfaces
-│   │   ├── utils/            # Competition metadata and formatters
-│   │   ├── App.tsx
-│   │   └── main.tsx
-│   ├── Dockerfile
-│   ├── package.json
-│   └── vite.config.ts
-│
-├── backend/
-│   ├── app/
-│   │   ├── api/
-│   │   │   ├── router.py     # Versioned /api/v1 router
-│   │   │   └── routes/       # Endpoint route modules (health.py, competitions.py, rules.py)
-│   │   ├── core/             # Settings, structured JSON logging, exceptions, storage, competitions
-│   │   ├── database/         # SQLAlchemy engine, DeclarativeBase, session dependency
-│   │   ├── models/           # ORM models (ready for future submission entities)
-│   │   ├── rules/            # Centralized Competition Rules Engine (models, loader, validator, registry, YAML configs)
-│   │   │   └── competitions/ # Authoritative YAML configs for all 5 Digital Arts Cup events
-│   │   ├── schemas/          # Pydantic v2 response/error schemas
-│   │   ├── services/         # Business logic & future 3-stage pipeline boundary
-│   │   ├── workers/          # Redis client, RQ queue, worker entrypoint, healthcheck
-│   │   ├── utils/            # Shared helpers
-│   │   └── main.py           # FastAPI application entrypoint
-│   ├── rules/source/         # Authoritative IICM 9.0 Digital Arts Cup PDF rulebook
-│   ├── tests/                # Pytest suite (health, rules engine, API contracts)
-│   ├── requirements.txt
-│   └── Dockerfile
-│
-├── storage/
-│   ├── uploads/              # Raw incoming submissions (never overwritten)
-│   ├── processed/            # Converted/renamed stage outputs
-│   ├── reports/              # Generated consolidated audit reports
-│   └── temp/                 # Transient scratch files during worker runs
-│
-├── docker-compose.yml
-├── .env.example
-├── .gitignore
-├── Makefile
-└── README.md
-```
-
----
-
-## 4. Prerequisites
-
-- **Docker** (24+ recommended) and **Docker Compose** (`docker compose` v2+)
-- **GNU Make** (optional, for convenience commands)
-
-No local Python or Node.js installation is required to run the full stack via Docker.
-
----
-
-## 5. Initial Setup
-
-1. Clone the repository and enter the project directory:
-   ```bash
-   cd /path/to/iicm_validation
-   ```
-2. Create your local `.env` file from the provided template:
-   ```bash
-   cp .env.example .env
-   ```
-3. Review `.env` and update `POSTGRES_PASSWORD` (and `CORS_ORIGINS` / `VITE_API_BASE_URL` if deploying on a TSG server rather than `localhost`).
-
----
-
-## 6. Environment Variable Configuration
-
-All runtime configuration is loaded from `.env` (never commit `.env` to Git):
-
-| Variable | Description | Default |
+| Component | Target Platform | Reason |
 | --- | --- | --- |
-| `APP_NAME` | Service display name | `TSG Inter IIT Submission Validator` |
-| `APP_ENV` | Runtime environment (`development`, `production`) | `development` |
-| `APP_VERSION` | Application semantic version | `0.1.0` |
-| `LOG_LEVEL` | Structured log verbosity | `INFO` |
-| `BACKEND_PORT` | Host port mapped to FastAPI | `8000` |
-| `API_V1_PREFIX` | Versioned API route prefix | `/api/v1` |
-| `CORS_ORIGINS` | Comma-separated allowed browser origins | `http://localhost:5173,http://127.0.0.1:5173` |
-| `POSTGRES_USER` | PostgreSQL username | `tsg_validator` |
-| `POSTGRES_PASSWORD` | PostgreSQL password (set securely in `.env`) | `change_me_in_env` |
-| `POSTGRES_DB` | PostgreSQL database name | `tsg_submission_validator` |
-| `POSTGRES_HOST` | Internal Docker hostname for PostgreSQL | `postgres` |
-| `POSTGRES_PORT` | Internal PostgreSQL port | `5432` |
-| `REDIS_HOST` | Internal Docker hostname for Redis | `redis` |
-| `REDIS_PORT` | Internal Redis port | `6379` |
-| `REDIS_DB` | Redis database index | `0` |
-| `RQ_DEFAULT_QUEUE` | Primary RQ queue name | `submissions` |
-| `RQ_JOB_TIMEOUT` | Default timeout (seconds) for long-running worker jobs | `1800` |
-| `STORAGE_ROOT` | Storage root inside backend/worker containers | `/app/storage` |
-| `FRONTEND_PORT` | Host port mapped to Vite frontend | `5173` |
-| `VITE_API_BASE_URL` | Public URL used by the browser to reach FastAPI | `http://localhost:8000` |
-
-PostgreSQL and Redis remain strictly inside the internal `tsg_validator_net` Docker bridge network and are not exposed publicly.
+| **Frontend SPA** (`frontend/`) | **Vercel** or **Netlify** | Pure static build (`frontend/dist`) with SPA fallback routing (`vercel.json` / `netlify.toml`). |
+| **Backend API + Pipeline** (`backend/`) | **Railway (Nixpacks)**, **Render**, **Fly.io**, or **Linux VPS** (no Docker) | Submissions can be up to **250 MB**, require **FFmpeg/FFprobe**, **LibreOffice**, and **libmagic** binaries, need **persistent filesystem storage** across stages/downloads, and execute multi-minute background jobs — all of which exceed Vercel/Netlify serverless limits (4.5–6 MB body cap, 10–60 s timeout, ephemeral read-only filesystem). |
+| **Production Database** | **Neon**, **Supabase**, or **Railway PostgreSQL** | Free-tier managed PostgreSQL via `DATABASE_URL` (local dev defaults to zero-setup SQLite). |
 
 ---
 
-## 7. Starting the Application
+## 2. Prerequisites (Local Development Without Docker)
 
-Start all five services (`postgres`, `redis`, `backend`, `worker`, `frontend`) with one command:
+- **Python 3.12+** with `venv` and `pip`
+- **Node.js 20+** and **npm**
+- **GNU Make** (optional, for shortcut commands)
+- **Native Media & Inspection System Tools** (required for full Stage 1 / Stage 5 / Evidence media features):
+  - `ffmpeg` and `ffprobe` (video/audio inspection, conversion, and video frame extraction)
+  - `libreoffice` / `soffice` (headless DOCX/DOC/ODT/RTF/TXT -> PDF conversion)
+  - `libmagic` (binary file signature detection via `python-magic`)
 
-```bash
-make up
-```
+### Installing System Tools
 
-Or directly with Docker Compose:
-
-```bash
-docker compose up -d --build
-```
-
-Check service health:
+**Ubuntu / Debian:**
 
 ```bash
-make ps
+sudo apt-get update
+sudo apt-get install -y python3 python3-venv python3-pip ffmpeg libreoffice-writer-nogui libmagic1
 ```
 
-View combined container logs:
+**macOS (Homebrew):**
 
 ```bash
-make logs
+brew install python@3.12 node ffmpeg libmagic
+brew install --cask libreoffice
 ```
+
+> If `ffmpeg`, `ffprobe`, or `soffice` are installed in non-standard paths, set `FFMPEG_BINARY`, `FFPROBE_BINARY`, or `LIBREOFFICE_BINARY` in `.env`.
 
 ---
 
-## 8. Stopping the Application
+## 3. Local Setup & Development Workflow
 
-Stop and remove running containers (preserving PostgreSQL and Redis Docker volumes and `./storage`):
-
-```bash
-make down
-```
-
-Or:
+### Quick Start
 
 ```bash
-docker compose down
+# 1. Clone the repository
+git clone <your-repo-url>
+cd iicm_validation
+
+# 2. Create .env and install backend (.venv) + frontend (node_modules) dependencies
+make install
+
+# 3. (Optional) Add your Copyseeker API key in .env
+#    COPYSEEKER_API_KEY=<your-key>
+
+# 4. Run both backend and frontend concurrently (zero external DB/Redis needed)
+make dev
 ```
 
-To also remove database and Redis volumes for a completely clean reset:
+Once running:
 
-```bash
-docker compose down -v
-```
+- **Frontend Dashboard:** `http://localhost:5173`
+- **Backend API:** `http://localhost:8000`
+- **Swagger / OpenAPI Docs:** `http://localhost:8000/docs`
+- **System Health Endpoint:** `http://localhost:8000/api/v1/health`
+
+### Individual Commands
+
+| Task | Makefile Command | Manual Command (without Make) |
+| --- | --- | --- |
+| Copy env template | `make env` | `cp .env.example .env` |
+| Install all deps | `make install` | `python3 -m venv backend/.venv && backend/.venv/bin/pip install -r backend/requirements.txt && (cd frontend && npm install)` |
+| Start complete app | `make dev` | `./scripts/dev.sh` |
+| Start backend only | `make dev-backend` | `cd backend && .venv/bin/uvicorn app.main:app --reload --host 0.0.0.0 --port 8000` |
+| Start frontend only | `make dev-frontend` | `cd frontend && npm run dev` |
+| Start RQ worker (only if `TASK_QUEUE_MODE=redis`) | `make worker` | `cd backend && .venv/bin/python -m app.workers.run_worker` |
+| Production build check | `make build` | `(cd frontend && npm run build) && (cd backend && .venv/bin/python -c "from app.main import app; print(app.title)")` |
+| Run all tests | `make test` | `(cd backend && PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -v) && (cd frontend && npm run lint && npm test)` |
+| Run backend tests | `make test-backend` | `cd backend && PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/pytest -v` |
+| Run frontend tests | `make test-frontend` | `cd frontend && npm run lint && npm test` |
 
 ---
 
-## 9. Access URLs
+## 4. Environment Variable Configuration
 
-Once all containers report `healthy`:
+All variables are documented in [`.env.example`](.env.example). Never commit `.env` or expose backend API keys with a `VITE_` prefix.
 
-- **Frontend Dashboard:** http://localhost:5173
-- **Backend API Base:** http://localhost:8000
-- **Interactive API Docs (Swagger UI):** http://localhost:8000/docs
-- **Root Health Endpoint:** http://localhost:8000/health
-- **Versioned Health Endpoint:** http://localhost:8000/api/v1/health
-- **Competitions Registry:** http://localhost:8000/api/v1/competitions
-- **Competition Detail:** `GET /api/v1/competitions/{competition_id}`
-- **Submission Requirements:** `GET /api/v1/competitions/{competition_id}/requirements`
-- **Competition Rules:** `GET /api/v1/competitions/{competition_id}/rules` (and `/rules/{rule_id}`)
-- **Competition Penalties:** `GET /api/v1/competitions/{competition_id}/penalties`
-- **Judging Criteria:** `GET /api/v1/competitions/{competition_id}/judging-criteria`
-- **Rulebook Ambiguities:** http://localhost:8000/api/v1/rules/ambiguities
-- **Rules Engine Health:** http://localhost:8000/api/v1/rules/health
-- **Stage 2 Naming & Provider Config:** http://localhost:8000/api/v1/naming/config
-- **Submissions API:** `POST/GET /api/v1/submissions`, `GET /api/v1/submissions/{id}/stage1`, `GET /api/v1/submissions/{id}/stage2`, `GET /api/v1/submissions/{id}/stage2/progress`, `POST /api/v1/submissions/{id}/stage2/run`, `GET /api/v1/submissions/{id}/stage2/naming`, `GET /api/v1/submissions/{id}/stage2/naming/{file_id}`, `GET /api/v1/submissions/{id}/stage2/images`, `GET /api/v1/submissions/{id}/stage2/images/{image_id}`, `GET /api/v1/submissions/{id}/stage2/images/{image_id}/thumbnail`, `GET /api/v1/submissions/{id}/download`
+### Core & Deployment Variables
 
----
+| Variable | Scope | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `VITE_API_BASE_URL` | **Frontend** (Vercel / Netlify) | Yes (prod) | `http://localhost:8000` (dev only) | Public HTTPS URL of your deployed FastAPI backend (no trailing slash). |
+| `CORS_ORIGINS` | **Backend** | Yes (prod) | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed frontend origins (include your Vercel/Netlify URL). |
+| `CORS_ORIGIN_REGEX` | **Backend** | Optional | *(empty)* | Optional regex for preview deployments, e.g. `^https://.*\.(vercel\.app\|netlify\.app)$`. |
+| `DATABASE_URL` | **Backend** | Recommended (prod) | `sqlite:///./storage/validator.db` | PostgreSQL URI (`postgresql://...` or `postgres://...`, auto-normalized) or SQLite URI. |
+| `STORAGE_ROOT` | **Backend** | Recommended (prod) | `./storage` | Directory for `uploads`, `processed`, `reports`, `temp`, and `evidence`. Point to a persistent volume in production. |
+| `TASK_QUEUE_MODE` | **Backend** | Optional | `local` | `local` (in-process thread pool, no Redis needed) or `redis` (external Redis + standalone RQ worker). |
+| `LOCAL_WORKER_CONCURRENCY` | **Backend** | Optional | `2` | Worker thread count when `TASK_QUEUE_MODE=local`. |
+| `REDIS_URL` | **Backend** | Only if `TASK_QUEUE_MODE=redis` | *(empty)* | Managed Redis connection URL (e.g. Upstash / Railway Redis). |
+| `BACKEND_PORT` / `PORT` | **Backend** | Optional | `8000` | Port Uvicorn binds to (`PORT` is auto-injected by Railway/Render). |
+| `APP_ENV` | **Backend** | Optional | `development` | Set to `production` on deployed hosts. |
 
-## 9A. Stage 2 — Naming Convention & Reverse Image Search Setup
+### External Integrations & Processing Variables (Backend Only — Never Expose to Frontend)
 
-### Official Naming Convention
-
-Every submitted file is validated and standardized to:
-
-`<IIT_CODE>_<EVENT_CODE>_<ORIGINAL_FILENAME>` (e.g., `47_PSB_final_submission.psd`)
-
-- **Confirmed IIT Code:** Configured via `IIT_CODE` (default `47`) for online/confirmed events, plus optional per-competition overrides `COMPETITION_IIT_CODES` (e.g., `design_marathon:52`).
-- **Fixed Temporary IIT Code (`37`):** Configured via `TEMPORARY_IIT_CODE` (default `37`) and `TEMPORARY_IIT_CODE_COMPETITIONS` (default `design_marathon`, the competition explicitly defined as `Offline Group Event` in the rulebook). Random IIT codes are **never** generated. The temporary code is persisted in submission metadata across Stage 2 reruns so every file in a submission uses the same code, and is explicitly labelled `TEMPORARY` in the UI, manifests, and audit reports. Once the official code is released, update `.env` (`COMPETITION_IIT_CODES` or `TEMPORARY_IIT_CODE_COMPETITIONS`) and re-run Stage 2 (`POST /api/v1/submissions/{id}/stage2/run`).
-- **Immutability & Idempotency:** Original uploads (`storage/uploads/{id}/original`) and Stage 1 outputs (`storage/processed/{id}/stage1`) are never overwritten. Stage 2 writes renamed copies into `storage/processed/{id}/stage2`, verifies SHA-256 integrity, preserves directory hierarchy, disambiguates filename collisions (`__conflict_N`), and never double-prefixes files across repeated runs.
-
-### Image Extraction & Filtering Criteria
-
-Stage 2 extracts raster images from:
-- **Standalone images:** JPEG, PNG, WebP, BMP, TIFF, GIF (HEIF/AVIF where Pillow supports decoding).
-- **Documents:** PDF (`pypdf` XObject extraction with page/index location), DOCX (`word/media/*`), PPTX (`ppt/media/*` mapped to slide numbers), ODT (`Pictures/*`).
-- **Design/Project files (safe read-only adapters):** PSD (Pillow composite + exposed layers), Blender `.blend` (raw or gzipped read-only BHead block scan for packed raster textures), Krita `.kra` (`mergedimage.png`), PDF-compatible `.ai`. Unsupported proprietary formats (e.g., `.ztl`, `.zpr`, `.c4d`, `.fbx`, `.psb`) and corrupted images are explicitly recorded as `not_assessable` with an explanation.
-- **Filtering:** Video frames are skipped by default (`IMAGE_EXTRACTION_EXTRACT_VIDEO_FRAMES=false`). Tiny icons/UI chrome (`width < 32`, `height < 32`, `area < 1024`, aspect ratio > `20:1`, or embedded `favicon`/`icon_16` assets ≤ 64px) are marked `filtered_out` rather than sent to external search APIs.
-- **Deduplication:** Identical images (SHA-256) preserve parent-file traceability while reusing search results. Near-duplicates (64-bit dHash Hamming distance ≤ `IMAGE_NEAR_DUPLICATE_HAMMING_THRESHOLD`, default `6`) are flagged without discarding distinct images.
-
-### Reverse Image Search Providers & Cost Considerations
-
-Stage 2 uses a provider abstraction (`app/processing/image_source_discovery/`) supporting direct image uploads (keeping private competition submissions off the public internet):
-
-1. **Google Cloud Vision API (`WEB_DETECTION`, default `REVERSE_IMAGE_SEARCH_PROVIDER=google_vision`):**
-   - **Setup:** Enable the Cloud Vision API in Google Cloud Console, create an API key restricted to Cloud Vision API, and set `GOOGLE_VISION_API_KEY=<your-key>` in `.env`. The key is sent via the `X-Goog-Api-Key` HTTP header and never exposed to the frontend.
-   - **Cost:** First 1,000 Web Detection units/month are free; approximately \$3.50 per 1,000 units thereafter (check current Google Cloud Vision pricing).
-2. **TinEye Commercial REST API (`REVERSE_IMAGE_SEARCH_PROVIDER=tineye`):**
-   - **Setup:** Subscribe to a TinEye API bundle and set `TINEYE_API_KEY=<your-key>` in `.env`.
-   - **Cost:** Prepaid search bundles (e.g., 5,000 searches starting around \$200 USD; check current TinEye API pricing).
-
-If no API key is configured (or `REVERSE_IMAGE_SEARCH_PROVIDER=none`), Stage 2 explicitly reports `provider_not_configured` and **never fabricates search results**.
-
-### Similarity / Reliability Score Calculation
-
-Provider responses do not supply calibrated probabilities. Stage 2 computes a transparent **composite similarity/reliability score** (`0.00`–`1.00`, explicitly labeled as a similarity/reliability score rather than a probability):
-- **Google Vision `full_matching_image` on a source page:** base `0.90`, `+0.04` if corroborated in top-level `fullMatchingImages`, `+0.02` if page title is present, `+0.01` if matched image URL validates (max `0.97`).
-- **Google Vision direct `full_matching_image` (no host page):** `0.86`.
-- **Google Vision `partial_matching_image`:** `0.72`–`0.80` (below default `0.85` high-confidence threshold).
-- **Google Vision `visually_similar_image`:** capped at `0.45` (never classified as a verified high-confidence match).
-- **TinEye:** normalized `score / 100.0` (`+0.03` with validated backlink + matched image URL, max `0.98`).
-- Only validated public `http(s)` URLs meeting `REVERSE_IMAGE_SEARCH_HIGH_CONFIDENCE_THRESHOLD` (default `0.85`) appear as primary results (maximum **2** per image). If none meet the threshold, the result is marked `no_reliable_match` (`"No reliable online match found."`) and never implies AI generation.
+| Variable | Default | Description |
+| --- | --- | --- |
+| `REVERSE_IMAGE_SEARCH_PROVIDER` | `copyseeker` | Active Stage 2 reverse-image provider (`copyseeker`, `google_vision`, `tineye`, `none`). |
+| `COPYSEEKER_API_KEY` | *(empty)* | Private Copyseeker API key (`X-API-Key` header). Required for live Copyseeker reverse-image search. |
+| `GOOGLE_VISION_API_KEY` | *(empty)* | Optional inactive adapter key if switching provider to `google_vision`. |
+| `TINEYE_API_KEY` | *(empty)* | Optional inactive adapter key if switching provider to `tineye`. |
+| `AI_ASSESSMENT_EXTERNAL_ENABLED` | `false` | Privacy guard: keeps all submission files local unless explicitly set to `true`. |
+| `AI_ASSESSMENT_EXTERNAL_PROVIDER` | `none` | Optional Stage 5 detector (`none`, `sightengine`, `hive`, `local_ml`). |
+| `SIGHTENGINE_API_USER` / `SIGHTENGINE_API_SECRET` | *(empty)* | Credentials when `AI_ASSESSMENT_EXTERNAL_PROVIDER=sightengine`. |
+| `HIVE_API_KEY` | *(empty)* | API key when `AI_ASSESSMENT_EXTERNAL_PROVIDER=hive`. |
+| `AI_ASSESSMENT_LOCAL_ML_ENDPOINT` | *(empty)* | Self-hosted HTTP ML inference endpoint when using `local_ml`. |
+| `IIT_CODE` / `TEMPORARY_IIT_CODE` / `TEMPORARY_IIT_CODE_COMPETITIONS` / `COMPETITION_IIT_CODES` | `47` / `37` / `design_marathon` / *(empty)* | Stage 2 official naming convention IIT code settings. |
+| `FFMPEG_BINARY` / `FFPROBE_BINARY` / `LIBREOFFICE_BINARY` | *(auto)* | Optional explicit paths to system binaries if not on `PATH`. |
+| `MAX_UPLOAD_SIZE_MB` / `STORAGE_LIMIT_MB` | `250` / `5120` | Upload and total disk storage caps. |
 
 ---
 
-## 10. Useful Makefile Commands
+## 5. Deploying the Frontend on Vercel
 
-| Command | Purpose |
-| --- | --- |
-| `make up` | Ensure `.env` exists, build images if needed, and start all services |
-| `make down` | Stop and remove containers |
-| `make ps` | Inspect container status and health checks |
-| `make logs` | Follow logs across all services |
-| `make rebuild` | Rebuild all Docker images from scratch (`--no-cache`) and recreate containers |
-| `make backend-shell` | Open a shell inside the `backend` container |
-| `make frontend-shell` | Open a shell inside the `frontend` container |
-| `make worker-shell` | Open a shell inside the `worker` container |
-| `make test-backend` | Run the backend pytest test suite inside the `backend` container |
+The repository includes a root [`vercel.json`](vercel.json) pre-configured to install/build `frontend/`, publish `frontend/dist`, and handle SPA fallback routing.
 
----
-
-## 11. Rebuilding Containers
-
-Whenever dependencies in `backend/requirements.txt` or `frontend/package.json` change, rebuild cleanly:
-
-```bash
-make rebuild
-```
-
-Or manually:
-
-```bash
-docker compose build --no-cache
-docker compose up -d --force-recreate
-```
+1. Push this repository to GitHub (or GitLab / Bitbucket).
+2. Open the **Vercel Dashboard** -> **Add New...** -> **Project** -> import your repository.
+3. Leave **Root Directory** as the repository root (`.`) — `vercel.json` automatically runs:
+   - Install Command: `cd frontend && npm install`
+   - Build Command: `cd frontend && npm run build`
+   - Output Directory: `frontend/dist`
+4. Under **Environment Variables**, add:
+   - `VITE_API_BASE_URL` = `https://<your-deployed-backend-domain>` (no trailing slash).
+5. Click **Deploy**.
+6. Once Vercel assigns your production domain (e.g. `https://iicm-validator.vercel.app`), add that exact origin to `CORS_ORIGINS` on your backend host (and optionally set `CORS_ORIGIN_REGEX=^https://.*\.vercel\.app$` for preview deployments).
 
 ---
 
-## 12. Troubleshooting
+## 6. Deploying the Frontend on Netlify
 
-- **Ports `5173` or `8000` already in use:**  
-  Update `FRONTEND_PORT` or `BACKEND_PORT` in `.env` (and update `CORS_ORIGINS` / `VITE_API_BASE_URL` accordingly), then run `make up`.
-- **Frontend shows "Backend Unreachable" or CORS error:**  
-  Confirm `backend` is healthy (`make ps`), verify `VITE_API_BASE_URL` matches the host URL of the backend, and ensure your browser origin is listed in `CORS_ORIGINS` inside `.env`.
-- **Worker container reports unhealthy:**  
-  Inspect logs via `docker compose logs worker`. Ensure `redis` is healthy and `REDIS_HOST=redis` is set.
-- **PostgreSQL authentication failure after changing `POSTGRES_PASSWORD`:**  
-  PostgreSQL only initializes credentials when the `postgres_data` volume is empty. Run `docker compose down -v` and `make up` to re-initialize local development credentials.
-- **Storage permission issues on Linux hosts:**  
-  Ensure `./storage/{uploads,processed,reports,temp}` exists and is writable by Docker containers.
+The repository includes a root [`netlify.toml`](netlify.toml) pre-configured with `base = "frontend"`, `command = "npm run build"`, `publish = "dist"`, Node 20, and SPA fallback redirects.
+
+1. Push this repository to GitHub (or GitLab / Bitbucket).
+2. Open the **Netlify Dashboard** -> **Add new site** -> **Import an existing project** -> select your repository.
+3. Netlify automatically reads [`netlify.toml`](netlify.toml) (Base directory: `frontend`, Build command: `npm run build`, Publish directory: `frontend/dist`).
+4. Under **Site configuration** -> **Environment variables**, add:
+   - `VITE_API_BASE_URL` = `https://<your-deployed-backend-domain>` (no trailing slash).
+5. Click **Deploy site**.
+6. Add your Netlify URL (e.g. `https://iicm-validator.netlify.app`) to `CORS_ORIGINS` on your backend host (and optionally `CORS_ORIGIN_REGEX=^https://.*\.netlify\.app$` for Deploy Previews).
+
+> Both **Vercel** and **Netlify** work from this exact same codebase without maintaining separate branches or builds.
+
+---
+
+## 7. Hosting the Backend & External Services (Without Docker)
+
+Because the backend requires FFmpeg, LibreOffice, libmagic, up to 250 MB uploads, multi-minute processing, and persistent storage, host `backend/` on a native Python PaaS or Linux server:
+
+### Recommended Option A: Railway (Native Nixpacks — Zero Docker)
+
+This repo includes [`nixpacks.toml`](nixpacks.toml), which installs Python 3.12, `ffmpeg`, `libreoffice`, and `file` (libmagic) natively without Docker.
+
+1. Create a **Railway** project and connect your GitHub repository.
+2. Railway auto-detects `nixpacks.toml` and builds the backend natively.
+3. Attach a **Railway Volume** mounted at `/data/storage` (for persistent uploads, processed files, thumbnails, reports, and organizer evidence).
+4. Add a **PostgreSQL** database service in Railway (or use a free-tier **Neon** / **Supabase** PostgreSQL database).
+5. Set backend environment variables in Railway:
+   - `APP_ENV=production`
+   - `DATABASE_URL=<your-postgres-connection-uri>`
+   - `STORAGE_ROOT=/data/storage`
+   - `TASK_QUEUE_MODE=local`
+   - `LOCAL_WORKER_CONCURRENCY=2`
+   - `CORS_ORIGINS=https://<your-vercel-or-netlify-domain>`
+   - `CORS_ORIGIN_REGEX=^https://.*\.(vercel\.app|netlify\.app)$` (optional, for preview URLs)
+   - `REVERSE_IMAGE_SEARCH_PROVIDER=copyseeker`
+   - `COPYSEEKER_API_KEY=<your-copyseeker-key>`
+6. Enable public networking (Generate Domain) on the backend service, verify `https://<backend-domain>/api/v1/health`, and copy that domain into `VITE_API_BASE_URL` on Vercel/Netlify.
+
+### Option B: Linux VPS / Institutional TSG Server (Native systemd — Zero Docker)
+
+1. Install prerequisites: `sudo apt-get install -y python3 python3-venv ffmpeg libreoffice-writer-nogui libmagic1` (and optionally PostgreSQL).
+2. Clone the repo, run `make install-backend`, configure `.env` with `APP_ENV=production`, `DATABASE_URL`, `STORAGE_ROOT`, `CORS_ORIGINS`, and `COPYSEEKER_API_KEY`.
+3. Run `./scripts/start-backend.sh` under `systemd` behind Nginx/Caddy with HTTPS (set `client_max_body_size 300M;` in Nginx for 250 MB uploads).
+
+### Optional Scaling: External Redis + Dedicated RQ Worker
+
+By default (`TASK_QUEUE_MODE=local`), background stages run in an in-process thread pool so no Redis server is needed. If you run multiple backend replicas or want durable job queues across restarts:
+
+1. Provision a managed Redis instance (e.g. **Upstash Redis** free tier or **Railway Redis**).
+2. Set `TASK_QUEUE_MODE=redis` and `REDIS_URL=rediss://...` on the backend.
+3. Deploy a second service from the same repo running `cd backend && /opt/venv/bin/python -m app.workers.run_worker` with the **same** shared persistent storage mount and environment variables.
+
+---
+
+## 8. Known Limitations & Platform Constraints
+
+- **Vercel / Netlify Serverless Limits**: Do **not** route `/api/*` uploads through Vercel or Netlify serverless proxy rewrites if submitting files larger than 4.5 MB (Vercel) / 6 MB (Netlify). Always point `VITE_API_BASE_URL` directly at your backend's HTTPS domain with CORS enabled.
+- **Persistent Disk Required on Backend**: Stage 1 outputs are read by Stage 2, Stage 5, Compliance, thumbnail previews, and ZIP downloads. On PaaS hosts with ephemeral containers (e.g. Render Free / Railway without a volume), uploaded files will be lost on restart unless you attach a persistent volume to `STORAGE_ROOT`.
+- **SQLite vs. PostgreSQL**: The default `sqlite:///./storage/validator.db` is great for local development and single-instance evaluation, but use managed **PostgreSQL** (`DATABASE_URL`) for production multi-user concurrency.
+- **In-Process Worker (`TASK_QUEUE_MODE=local`)**: In-flight background jobs are interrupted if the backend process restarts mid-stage. Use `TASK_QUEUE_MODE=redis` with a separate RQ worker if you need crash-resilient job queuing across restarts.
+- **LibreOffice & FFmpeg Memory**: Headless LibreOffice and FFmpeg video transcoding can spike RAM usage; allocate at least **1–2 GB RAM** on your backend host when processing large videos or documents.
+- **Copyseeker API Costs & Rate Limits**: Stage 2 reverse-image search sends direct image uploads to Copyseeker (`REVERSE_IMAGE_SEARCH_RATE_LIMIT_RPS=1.0`, 20 MB per image max). Without `COPYSEEKER_API_KEY`, Stage 2 explicitly reports `provider_not_configured` and never fabricates matches.
+- **Free-Tier Sleep / Cold Starts**: Some free-tier backend hosts spin down idle instances after 15 minutes, which can cause a brief delay on the first `/api/v1/health` poll or interrupt long background jobs if the instance sleeps.

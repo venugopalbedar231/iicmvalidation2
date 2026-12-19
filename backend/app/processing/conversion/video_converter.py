@@ -2,6 +2,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from app.core.binaries import resolve_ffmpeg_binary
 from app.core.config import Settings, get_settings
 from app.processing.conversion.base import BaseConverter, ConversionRequest, ConversionResult
 from app.processing.inspection.file_inspector import compute_sha256
@@ -45,13 +46,23 @@ class FFmpegVideoConverter(BaseConverter):
                 error_message="Refusing to overwrite original source file in-place.",
             )
 
+        ffmpeg_bin = resolve_ffmpeg_binary(self.settings)
+        if not ffmpeg_bin:
+            return ConversionResult(
+                success=False,
+                converter_name=self.name,
+                source_format=request.source_format,
+                target_format=target_fmt,
+                error_message="FFmpeg binary is not installed in this runtime environment.",
+            )
+
         dst.parent.mkdir(parents=True, exist_ok=True)
 
         if target_fmt == "mp4":
             # Ensure dimensions are even for yuv420p compatibility only if odd, otherwise preserve exact resolution
             vf_filter = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
             cmd = [
-                "ffmpeg",
+                ffmpeg_bin,
                 "-y",
                 "-hide_banner",
                 "-loglevel",
@@ -82,7 +93,7 @@ class FFmpegVideoConverter(BaseConverter):
             ]
         elif target_fmt == "mp3":
             cmd = [
-                "ffmpeg",
+                ffmpeg_bin,
                 "-y",
                 "-hide_banner",
                 "-loglevel",
@@ -98,7 +109,7 @@ class FFmpegVideoConverter(BaseConverter):
             ]
         elif target_fmt == "wav":
             cmd = [
-                "ffmpeg",
+                ffmpeg_bin,
                 "-y",
                 "-hide_banner",
                 "-loglevel",

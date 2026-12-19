@@ -24,6 +24,9 @@ yarn-debug.log*
 pnpm-debug.log*
 
 # Storage data (preserve directory structure via .gitkeep)
+storage/*.db
+storage/*.db-shm
+storage/*.db-wal
 storage/uploads/*
 !storage/uploads/.gitkeep
 storage/processed/*
@@ -32,6 +35,12 @@ storage/reports/*
 !storage/reports/.gitkeep
 storage/temp/*
 !storage/temp/.gitkeep
+storage/evidence/*
+!storage/evidence/.gitkeep
+
+# Deployment platform metadata
+.vercel
+.netlify
 
 # IDE & OS
 .vscode/

@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.binaries import resolve_ffprobe_binary
 from app.core.config import get_settings
 from app.core.exceptions import (
     EvidenceIntegrityError,
@@ -284,7 +285,7 @@ def get_evidence_health(
     except Exception:
         xlsx_ok = False
 
-    ffprobe_ok = shutil.which("ffprobe") is not None
+    ffprobe_ok = resolve_ffprobe_binary() is not None
     total = db.scalar(select(func.count(OrganizerEvidence.id))) or 0
     unmatched_ev = (
         db.scalar(

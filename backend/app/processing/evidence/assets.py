@@ -9,6 +9,7 @@ import zipfile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.binaries import resolve_ffprobe_binary
 from app.core.config import Settings, get_settings
 from app.core.storage import StorageManager
 from app.models.evidence import (
@@ -231,10 +232,14 @@ def inspect_video_with_ffprobe(video_path: Path) -> dict[str, Any]:
         "ffprobe_available": False,
         "inspected": False,
     }
+    ffprobe_bin = resolve_ffprobe_binary()
+    if not ffprobe_bin:
+        result["warning"] = "ffprobe binary not available in this runtime environment."
+        return result
     try:
         proc = subprocess.run(
             [
-                "ffprobe",
+                ffprobe_bin,
                 "-v",
                 "error",
                 "-show_format",
@@ -249,7 +254,7 @@ def inspect_video_with_ffprobe(video_path: Path) -> dict[str, Any]:
             check=False,
         )
     except FileNotFoundError:
-        result["warning"] = "ffprobe binary not available in container."
+        result["warning"] = "ffprobe binary not available in this runtime environment."
         return result
     except subprocess.TimeoutExpired:
         result["warning"] = "ffprobe timed out while inspecting video."

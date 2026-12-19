@@ -166,7 +166,7 @@ export function PlaceholderPage({
                 Access Model
               </dt>
               <dd className="mt-1.5 text-slate-300">
-                Open internal TSG deployment without authentication or RBAC overhead. Services communicate strictly over internal Docker networking.
+                Open internal TSG deployment without authentication or RBAC overhead. API traffic uses configurable CORS origins and environment-scoped backend credentials.
               </dd>
             </div>
           </dl>
@@ -184,7 +184,7 @@ export function PlaceholderPage({
               Submission History
             </h1>
             <p className="mt-1.5 text-sm text-slate-400">
-              Audited submissions persisted in PostgreSQL with Stage 1 validation logs and processed ZIP downloads.
+              Audited submissions persisted in the configured database with Stage 1 validation logs and processed ZIP downloads.
             </p>
           </div>
           <button

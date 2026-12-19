@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from app.core.binaries import resolve_ffmpeg_binary, resolve_ffprobe_binary
 from app.core.config import Settings, get_settings
 from app.models.stage5 import AssessmentStatus
 from app.processing.ai_assessment.base import BaseAssessmentEngine
@@ -50,8 +51,11 @@ def _parse_fps(rate_str: str | None) -> float | None:
 
 def _probe_video_metadata(file_path: Path, timeout: int = 20) -> tuple[bool, dict[str, Any], str | None]:
     """Read-only ffprobe inspection for codec, resolution, fps, duration, and container tags."""
+    ffprobe_bin = resolve_ffprobe_binary()
+    if not ffprobe_bin:
+        return False, {}, "ffprobe binary is not installed."
     cmd = [
-        "ffprobe",
+        ffprobe_bin,
         "-v",
         "error",
         "-show_format",
@@ -140,11 +144,15 @@ def _extract_representative_frames(
     else:
         timestamps = [0.0, 0.5, 1.0]
 
+    ffmpeg_bin = resolve_ffmpeg_binary()
+    if not ffmpeg_bin:
+        return []
+
     extracted: list[tuple[float, Path]] = []
     for idx, ts in enumerate(timestamps[:max_frames], start=1):
         frame_path = out_dir / f"frame_{idx:03d}.png"
         cmd = [
-            "ffmpeg",
+            ffmpeg_bin,
             "-hide_banner",
             "-loglevel",
             "error",
@@ -174,7 +182,7 @@ def _extract_representative_frames(
     if not extracted:
         pattern = str(out_dir / "fallback_%03d.png")
         cmd = [
-            "ffmpeg",
+            ffmpeg_bin,
             "-hide_banner",
             "-loglevel",
             "error",
@@ -347,7 +355,10 @@ class VideoAssessmentEngine(BaseAssessmentEngine):
         return set(SUPPORTED_VIDEO_FORMATS)
 
     def describe(self) -> EngineDescriptor:
-        has_ffmpeg = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
+        has_ffmpeg = (
+            resolve_ffmpeg_binary(self.settings) is not None
+            and resolve_ffprobe_binary(self.settings) is not None
+        )
         return EngineDescriptor(
             engine_name=self.engine_name,
             display_name=self.display_name,

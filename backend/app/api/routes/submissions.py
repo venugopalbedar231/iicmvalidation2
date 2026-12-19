@@ -53,7 +53,7 @@ from app.schemas.submission import (
     SubmissionProgressResponse,
     SubmissionSchema,
 )
-from app.workers.queue import get_default_queue
+from app.workers.queue import enqueue_background_job
 from app.workers.tasks import run_stage1_submission_job
 
 logger = logging.getLogger(__name__)
@@ -62,16 +62,8 @@ router = APIRouter(prefix="/submissions", tags=["Submissions"])
 
 
 def enqueue_stage1_job(submission_id: str) -> str:
-    """Enqueue a Stage 1 processing job on Redis/RQ and return its job ID."""
-    settings = get_settings()
-    queue = get_default_queue()
-    job = queue.enqueue(
-        run_stage1_submission_job,
-        submission_id,
-        job_timeout=settings.rq_job_timeout,
-        result_ttl=86400,
-    )
-    return str(job.id)
+    """Enqueue a Stage 1 processing job and return its job ID."""
+    return enqueue_background_job(run_stage1_submission_job, submission_id)
 
 
 def _get_submission_or_404(db: Session, submission_id: str) -> Submission:

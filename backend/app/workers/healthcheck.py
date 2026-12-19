@@ -1,4 +1,4 @@
-"""Container healthcheck script for the RQ worker service."""
+"""CLI healthcheck script for the background RQ worker process."""
 
 import sys
 

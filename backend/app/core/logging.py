@@ -6,7 +6,7 @@ from typing import Any
 
 
 class JsonLogFormatter(logging.Formatter):
-    """Structured JSON formatter for consistent container log ingestion."""
+    """Structured JSON formatter for consistent platform log ingestion."""
 
     STANDARD_ATTRS = frozenset(
         {

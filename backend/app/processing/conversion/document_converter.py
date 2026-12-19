@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 
+from app.core.binaries import resolve_libreoffice_binary
 from app.core.config import Settings, get_settings
 from app.processing.conversion.base import BaseConverter, ConversionRequest, ConversionResult
 from app.processing.inspection.file_inspector import compute_sha256
@@ -47,7 +48,7 @@ class LibreOfficeDocumentConverter(BaseConverter):
                 error_message="Refusing to overwrite original source file in-place.",
             )
 
-        soffice_bin = shutil.which("soffice") or shutil.which("libreoffice")
+        soffice_bin = resolve_libreoffice_binary(self.settings)
         if not soffice_bin:
             return ConversionResult(
                 success=False,

@@ -46,7 +46,8 @@ export function SystemHealthPanel({ backend }: SystemHealthPanelProps) {
             <StatusBadge tone={connectionState} label={badgeLabel} />
           </div>
           <p className="mt-1 font-mono text-xs text-slate-500">
-            Endpoint: {API_BASE_URL}/api/v1/health · Last checked: {formatTime(lastChecked)}
+            Endpoint: {API_BASE_URL || '(same-origin)'}/api/v1/health · Last checked:{' '}
+            {formatTime(lastChecked)}
             {roundTripMs !== null ? ` · RTT ${formatLatency(roundTripMs)}` : ''}
           </p>
         </div>
@@ -91,7 +92,9 @@ export function SystemHealthPanel({ backend }: SystemHealthPanelProps) {
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300">
                 <Database className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-                PostgreSQL
+                {health.dependencies.database.detail.toLowerCase().includes('sqlite')
+                  ? 'SQLite'
+                  : 'PostgreSQL'}
               </span>
               <StatusBadge
                 tone={health.dependencies.database.status}
@@ -107,7 +110,9 @@ export function SystemHealthPanel({ backend }: SystemHealthPanelProps) {
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300">
                 <Zap className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-                Redis
+                {health.dependencies.worker.queues.includes('local-background')
+                  ? 'Task Queue'
+                  : 'Redis'}
               </span>
               <StatusBadge
                 tone={health.dependencies.redis.status}
@@ -115,7 +120,9 @@ export function SystemHealthPanel({ backend }: SystemHealthPanelProps) {
               />
             </div>
             <p className="mt-2 font-mono text-xs text-slate-400">
-              Latency: {formatLatency(health.dependencies.redis.latency_ms)}
+              {health.dependencies.worker.queues.includes('local-background')
+                ? 'In-process mode'
+                : `Latency: ${formatLatency(health.dependencies.redis.latency_ms)}`}
             </p>
           </div>
 
@@ -123,7 +130,9 @@ export function SystemHealthPanel({ backend }: SystemHealthPanelProps) {
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300">
                 <Cog className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-                RQ Worker
+                {health.dependencies.worker.queues.includes('local-background')
+                  ? 'Background Worker'
+                  : 'RQ Worker'}
               </span>
               <StatusBadge
                 tone={health.dependencies.worker.status}
@@ -148,7 +157,7 @@ export function SystemHealthPanel({ backend }: SystemHealthPanelProps) {
               />
             </div>
             <p className="mt-2 font-mono text-xs text-slate-400">
-              {health.dependencies.storage.directories.length}/4 directories ready
+              {health.dependencies.storage.directories.length}/5 directories ready
             </p>
           </div>
         </div>

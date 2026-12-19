@@ -16,6 +16,7 @@ from app.core.storage import get_storage_manager
 from app.database.init_db import init_db
 from app.database.session import check_database_connectivity, dispose_engine
 from app.rules.registry import get_rules_registry
+from app.workers.local_runner import shutdown_local_job_runner
 from app.workers.redis_client import check_redis_connectivity
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        shutdown_local_job_runner(wait=False)
         dispose_engine()
         logger.info("Application shutdown complete")
 
@@ -76,6 +78,7 @@ def create_app() -> FastAPI:
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
+        allow_origin_regex=settings.cors_origin_regex or None,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],

@@ -66,7 +66,7 @@ class ImageAIDetector(ABC):
 class LocalMLHttpDetector(ImageAIDetector):
     """
     Optional adapter for a self-hosted local ML inference endpoint (e.g., internal
-    ONNX/PyTorch service running on localhost/Docker network) so private submissions
+    ONNX/PyTorch service running on localhost or a private network) so private submissions
     never leave institutional infrastructure.
 
     Expected JSON response: `{"score": 0.0..1.0, "model_version": "...", "calibrated": false}`.

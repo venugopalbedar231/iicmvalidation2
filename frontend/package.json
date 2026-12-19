@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "lint": "tsc --noEmit",
+    "test": "node --test tests/stage2SourceDisplay.test.mjs",
     "preview": "vite preview --host 0.0.0.0 --port 5173"
   },
   "dependencies": {

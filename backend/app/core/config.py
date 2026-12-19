@@ -2,15 +2,31 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from pydantic import Field, computed_field
+from pydantic import AliasChoices, Field, computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_STORAGE_ROOT = REPO_ROOT / "storage"
+
+
+def _normalize_database_url(raw_url: str) -> str:
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + url[len("postgresql://") :]
+    if url.startswith("sqlite:///./"):
+        rel = url[len("sqlite:///./") :]
+        abs_path = (REPO_ROOT / rel).resolve()
+        return f"sqlite:///{abs_path.as_posix()}"
+    return url
 
 
 class Settings(BaseSettings):
     """Centralized environment-driven configuration."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(str(REPO_ROOT / ".env"), ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -24,29 +40,57 @@ class Settings(BaseSettings):
 
     # API
     backend_host: str = Field(default="0.0.0.0")
-    backend_port: int = Field(default=8000)
+    backend_port: int = Field(
+        default=8000,
+        validation_alias=AliasChoices("BACKEND_PORT", "PORT", "backend_port"),
+    )
     api_v1_prefix: str = Field(default="/api/v1")
+    # Comma-separated list of allowed browser origins
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
+    # Optional regex for dynamic preview origins (e.g. Vercel/Netlify preview URLs)
+    cors_origin_regex: str | None = Field(default=None)
 
-    # PostgreSQL
-    postgres_user: str = Field(default="tsg_validator")
-    postgres_password: str = Field(default="tsg_local_dev_password")
-    postgres_db: str = Field(default="tsg_submission_validator")
-    postgres_host: str = Field(default="postgres")
-    postgres_port: int = Field(default=5432)
+    # Database (DATABASE_URL takes precedence; defaults to local SQLite when unset)
     database_url_override: str | None = Field(default=None, alias="DATABASE_URL")
+    postgres_user: str = Field(default="tsg_validator")
+    postgres_password: str = Field(default="")
+    postgres_db: str = Field(default="tsg_submission_validator")
+    postgres_host: str = Field(default="")
+    postgres_port: int = Field(default=5432)
 
-    # Redis & RQ
-    redis_host: str = Field(default="redis")
+    # Background Task Execution (local in-process worker pool OR external Redis + RQ)
+    task_queue_mode: str = Field(default="local")  # local | redis
+    local_worker_concurrency: int = Field(default=2, ge=1, le=8)
+
+    # Optional Redis & RQ (used only when TASK_QUEUE_MODE=redis)
+    redis_host: str = Field(default="localhost")
     redis_port: int = Field(default=6379)
     redis_db: int = Field(default=0)
     redis_url_override: str | None = Field(default=None, alias="REDIS_URL")
     rq_default_queue: str = Field(default="submissions")
     rq_job_timeout: int = Field(default=1800)
 
-    # Storage
-    storage_root: Path = Field(default=Path("/app/storage"))
+    # Storage (portable repo-relative default; override via STORAGE_ROOT)
+    storage_root: Path = Field(default=DEFAULT_STORAGE_ROOT)
     storage_limit_mb: int = Field(default=5120, ge=64)
+
+    # Optional native system binary overrides (auto-discovered on PATH when unset)
+    ffmpeg_binary: str | None = Field(default=None)
+    ffprobe_binary: str | None = Field(default=None)
+    libreoffice_binary: str | None = Field(default=None)
+
+    @field_validator("storage_root", mode="after")
+    @classmethod
+    def _resolve_storage_root(cls, value: Path) -> Path:
+        if value.is_absolute():
+            return value
+        return (REPO_ROOT / value).resolve()
+
+    @field_validator("task_queue_mode", mode="after")
+    @classmethod
+    def _normalize_task_queue_mode(cls, value: str) -> str:
+        normalized = (value or "local").strip().lower()
+        return normalized if normalized in ("local", "redis") else "local"
 
     # Stage 1 Ingestion, Archive Extraction & Conversion Limits
     max_upload_size_mb: int = Field(default=250, ge=1)
@@ -200,20 +244,23 @@ class Settings(BaseSettings):
     @computed_field  # type: ignore[prop-decorator]
     @property
     def database_url(self) -> str:
-        if self.database_url_override:
-            return self.database_url_override
-        encoded_user = quote_plus(self.postgres_user)
-        encoded_password = quote_plus(self.postgres_password)
-        return (
-            f"postgresql+psycopg2://{encoded_user}:{encoded_password}"
-            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
-        )
+        if self.database_url_override and self.database_url_override.strip():
+            return _normalize_database_url(self.database_url_override)
+        if self.postgres_host and self.postgres_host.strip():
+            encoded_user = quote_plus(self.postgres_user)
+            encoded_password = quote_plus(self.postgres_password)
+            return (
+                f"postgresql+psycopg2://{encoded_user}:{encoded_password}"
+                f"@{self.postgres_host.strip()}:{self.postgres_port}/{self.postgres_db}"
+            )
+        sqlite_path = (self.storage_root / "validator.db").resolve()
+        return f"sqlite:///{sqlite_path.as_posix()}"
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def redis_url(self) -> str:
-        if self.redis_url_override:
-            return self.redis_url_override
+        if self.redis_url_override and self.redis_url_override.strip():
+            return self.redis_url_override.strip()
         return f"redis://{self.redis_host}:{self.redis_port}/{self.redis_db}"
 
 

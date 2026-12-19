@@ -17,13 +17,27 @@ from app.processing.compliance.evaluator import ComplianceEvaluator
 from app.processing.stage1.processor import Stage1Processor
 from app.processing.stage2.processor import Stage2Processor
 from app.rules.registry import get_rules_registry
-from app.workers.queue import get_default_queue
+from app.workers.local_runner import get_current_local_job_id
+from app.workers.queue import enqueue_background_job
 
 logger = logging.getLogger(__name__)
 
 
+def _resolve_current_job_id() -> str | None:
+    local_id = get_current_local_job_id()
+    if local_id:
+        return local_id
+    try:
+        from rq import get_current_job
+
+        current_job = get_current_job()
+        return str(current_job.id) if current_job else None
+    except Exception:
+        return None
+
+
 def worker_heartbeat(source: str = "manual") -> dict[str, str]:
-    """Minimal smoke-test task verifying RQ job execution."""
+    """Minimal smoke-test task verifying background job execution."""
     return {
         "status": "ok",
         "source": source,
@@ -32,42 +46,18 @@ def worker_heartbeat(source: str = "manual") -> dict[str, str]:
 
 
 def enqueue_stage2_submission_job(submission_id: str) -> str:
-    """Enqueue a Stage 2 processing job on Redis/RQ and return its job ID."""
-    settings = get_settings()
-    queue = get_default_queue()
-    job = queue.enqueue(
-        run_stage2_submission_job,
-        submission_id,
-        job_timeout=settings.rq_job_timeout,
-        result_ttl=86400,
-    )
-    return str(job.id)
+    """Enqueue a Stage 2 processing job and return its job ID."""
+    return enqueue_background_job(run_stage2_submission_job, submission_id)
 
 
 def enqueue_stage5_submission_job(submission_id: str) -> str:
-    """Enqueue a Stage 5 multimodal AI-generation assessment job on Redis/RQ."""
-    settings = get_settings()
-    queue = get_default_queue()
-    job = queue.enqueue(
-        run_stage5_submission_job,
-        submission_id,
-        job_timeout=settings.rq_job_timeout,
-        result_ttl=86400,
-    )
-    return str(job.id)
+    """Enqueue a Stage 5 multimodal AI-generation assessment job."""
+    return enqueue_background_job(run_stage5_submission_job, submission_id)
 
 
 def enqueue_compliance_evaluation_job(submission_id: str) -> str:
-    """Enqueue an Itch 6 rule-based compliance evaluation & reporting job on Redis/RQ."""
-    settings = get_settings()
-    queue = get_default_queue()
-    job = queue.enqueue(
-        run_compliance_evaluation_job,
-        submission_id,
-        job_timeout=settings.rq_job_timeout,
-        result_ttl=86400,
-    )
-    return str(job.id)
+    """Enqueue an Itch 6 rule-based compliance evaluation & reporting job."""
+    return enqueue_background_job(run_compliance_evaluation_job, submission_id)
 
 
 def run_stage1_submission_job(submission_id: str) -> dict[str, str | int | None]:
@@ -170,13 +160,7 @@ def run_stage2_submission_job(submission_id: str) -> dict[str, str | int]:
     logger.info("RQ worker starting Stage 2 job", extra={"submission_id": submission_id})
     db = SessionLocal()
     try:
-        try:
-            from rq import get_current_job
-
-            current_job = get_current_job()
-            rq_job_id = str(current_job.id) if current_job else None
-        except Exception:
-            rq_job_id = None
+        rq_job_id = _resolve_current_job_id()
 
         stage2_run = processor.process_submission(db, submission_id, job_id=rq_job_id)
         logger.info(
@@ -265,13 +249,7 @@ def run_stage5_submission_job(submission_id: str) -> dict[str, str | int | None]
     logger.info("RQ worker starting Stage 5 AI assessment job", extra={"submission_id": submission_id})
     db = SessionLocal()
     try:
-        try:
-            from rq import get_current_job
-
-            current_job = get_current_job()
-            rq_job_id = str(current_job.id) if current_job else None
-        except Exception:
-            rq_job_id = None
+        rq_job_id = _resolve_current_job_id()
 
         stage5_run = processor.process_submission(db, submission_id, job_id=rq_job_id)
         logger.info(
@@ -371,13 +349,7 @@ def run_compliance_evaluation_job(submission_id: str) -> dict[str, str | int | N
     )
     db = SessionLocal()
     try:
-        try:
-            from rq import get_current_job
-
-            current_job = get_current_job()
-            rq_job_id = str(current_job.id) if current_job else None
-        except Exception:
-            rq_job_id = None
+        rq_job_id = _resolve_current_job_id()
 
         run = evaluator.evaluate_submission(db, submission_id, job_id=rq_job_id)
         logger.info(
